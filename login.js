@@ -8,11 +8,7 @@ document.addEventListener("DOMContentLoaded", function () {
       (me.is_admin ? ' | <a href="admin.html">Admin: postare noua</a>' : "") + "</p>";
   }
   var hint = document.getElementById("admin-hint");
-  if (KS.demo && hint) {
-    hint.textContent = ADMIN_EMAIL ?
-      "Mod demo: contul facut cu emailul de admin din config.js primeste drepturi de admin." :
-      "Mod demo: primul cont creat pe browserul asta devine admin (ca sa poti testa postarea).";
-  }
+  if (hint) hint.textContent = ADMIN_EMAIL ? "contul de admin = admin" : "primul cont = admin";
   document.getElementById("login-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     KS.login(document.getElementById("li-email").value, document.getElementById("li-pass").value)

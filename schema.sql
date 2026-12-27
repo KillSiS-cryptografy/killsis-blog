@@ -8,6 +8,11 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   username text unique not null,
   is_admin boolean not null default false,
+  bio text not null default '',
+  signature text not null default '',
+  avatar text not null default '*',
+  banned boolean not null default false,
+  last_seen timestamptz,
   created_at timestamptz not null default now()
 );
 
@@ -18,6 +23,9 @@ create table if not exists public.posts (
   title text not null,
   tags text not null default '',
   body text not null,
+  category text not null default 'general',
+  pinned boolean not null default false,
+  views integer not null default 0 check (views >= 0),
   created_at timestamptz not null default now()
 );
 
@@ -50,11 +58,70 @@ create table if not exists public.notifications (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.reactions (
+  id uuid primary key default gen_random_uuid(),
+  target_type text not null check (target_type in ('post', 'comment')),
+  target_id text not null,
+  actor_id text not null check (char_length(actor_id) between 1 and 100),
+  kind text not null check (kind in ('skull', 'down')),
+  created_at timestamptz not null default now(),
+  unique (target_type, target_id, actor_id)
+);
+
+create table if not exists public.shoutbox (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid references public.profiles(id) on delete set null,
+  author_name text not null default 'anonymous',
+  body text not null check (char_length(body) between 1 and 500),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.polls (
+  id uuid primary key default gen_random_uuid(),
+  question text not null check (char_length(question) between 1 and 300),
+  options jsonb not null check (jsonb_typeof(options) = 'array' and jsonb_array_length(options) >= 2),
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.poll_votes (
+  id uuid primary key default gen_random_uuid(),
+  poll_id uuid not null references public.polls(id) on delete cascade,
+  actor_id text not null check (char_length(actor_id) between 1 and 100),
+  option_index integer not null check (option_index >= 0),
+  created_at timestamptz not null default now(),
+  unique (poll_id, actor_id)
+);
+
+create table if not exists public.settings (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.profiles add column if not exists bio text not null default '';
+alter table public.profiles add column if not exists signature text not null default '';
+alter table public.profiles add column if not exists avatar text not null default '*';
+alter table public.profiles add column if not exists banned boolean not null default false;
+alter table public.profiles add column if not exists last_seen timestamptz;
+alter table public.posts add column if not exists category text not null default 'general';
+alter table public.posts add column if not exists pinned boolean not null default false;
+alter table public.posts add column if not exists views integer not null default 0 check (views >= 0);
+
+create index if not exists reactions_target_idx on public.reactions (target_type, target_id);
+create index if not exists shoutbox_created_idx on public.shoutbox (created_at desc);
+create index if not exists poll_votes_poll_idx on public.poll_votes (poll_id);
+
 alter table public.profiles enable row level security;
 alter table public.posts enable row level security;
 alter table public.comments enable row level security;
 alter table public.messages enable row level security;
 alter table public.notifications enable row level security;
+alter table public.reactions enable row level security;
+alter table public.shoutbox enable row level security;
+alter table public.polls enable row level security;
+alter table public.poll_votes enable row level security;
+alter table public.settings enable row level security;
 
 create or replace function public.is_admin()
 returns boolean
@@ -68,18 +135,39 @@ as $$
   );
 $$;
 
+create or replace function public.is_banned()
+returns boolean
+language sql
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and banned = true
+  );
+$$;
+
 drop policy if exists "profile citire publica" on public.profiles;
 create policy "profile citire publica" on public.profiles
   for select using (true);
 
 drop policy if exists "profil propriu insert" on public.profiles;
 create policy "profil propriu insert" on public.profiles
-  for insert with check (id = auth.uid() and is_admin = false);
+  for insert with check (id = auth.uid() and is_admin = false and banned = false);
 
 drop policy if exists "profil propriu update" on public.profiles;
 create policy "profil propriu update" on public.profiles
   for update using (id = auth.uid())
-  with check (id = auth.uid() and is_admin = (select is_admin from public.profiles where id = auth.uid()));
+  with check (
+    id = auth.uid()
+    and is_admin = (select is_admin from public.profiles where id = auth.uid())
+    and banned = (select banned from public.profiles where id = auth.uid())
+  );
+
+drop policy if exists "profil admin update" on public.profiles;
+create policy "profil admin update" on public.profiles
+  for update using (public.is_admin())
+  with check (public.is_admin());
 
 drop policy if exists "postari citire publica" on public.posts;
 create policy "postari citire publica" on public.posts
@@ -109,7 +197,7 @@ create policy "comentarii anonime" on public.comments
 drop policy if exists "comentarii logate" on public.comments;
 create policy "comentarii logate" on public.comments
   for insert to authenticated
-  with check (author_id = auth.uid());
+  with check (author_id = auth.uid() and not public.is_banned());
 
 drop policy if exists "comentarii stergere admin sau autor" on public.comments;
 create policy "comentarii stergere admin sau autor" on public.comments
@@ -122,7 +210,7 @@ create policy "mesaje doar participantii citesc" on public.messages
 drop policy if exists "mesaje trimitere logat" on public.messages;
 create policy "mesaje trimitere logat" on public.messages
   for insert to authenticated
-  with check (sender_id = auth.uid() and recipient_id <> auth.uid());
+  with check (sender_id = auth.uid() and recipient_id <> auth.uid() and not public.is_banned());
 
 drop policy if exists "mesaje marcare citit" on public.messages;
 create policy "mesaje marcare citit" on public.messages
@@ -138,6 +226,102 @@ create policy "notificari doar proprietarul update" on public.notifications
   for update using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
+-- Reactii si voturi: actor_id e id-ul de user sau id-ul anonim din browser.
+-- Nota: actor_id anonim e trimis de client, deci poate fi falsificat de cineva
+-- tehnic; unicitatea pe actor tine doar pentru utilizatorii obisnuiti.
+drop policy if exists "reactii citire publica" on public.reactions;
+create policy "reactii citire publica" on public.reactions
+  for select using (true);
+
+drop policy if exists "reactii insert actor" on public.reactions;
+create policy "reactii insert actor" on public.reactions
+  for insert to anon, authenticated
+  with check (char_length(actor_id) between 1 and 100 and kind in ('skull', 'down'));
+
+drop policy if exists "reactii update actor" on public.reactions;
+create policy "reactii update actor" on public.reactions
+  for update to anon, authenticated
+  using (true)
+  with check (char_length(actor_id) between 1 and 100 and kind in ('skull', 'down'));
+
+drop policy if exists "reactii delete actor" on public.reactions;
+create policy "reactii delete actor" on public.reactions
+  for delete to anon, authenticated
+  using (true);
+
+drop policy if exists "shoutbox citire publica" on public.shoutbox;
+create policy "shoutbox citire publica" on public.shoutbox
+  for select using (true);
+
+drop policy if exists "shoutbox anonim" on public.shoutbox;
+create policy "shoutbox anonim" on public.shoutbox
+  for insert to anon
+  with check (author_id is null and author_name = 'anonymous');
+
+drop policy if exists "shoutbox logat" on public.shoutbox;
+create policy "shoutbox logat" on public.shoutbox
+  for insert to authenticated
+  with check (author_id = auth.uid() and not public.is_banned());
+
+drop policy if exists "shoutbox stergere admin" on public.shoutbox;
+create policy "shoutbox stergere admin" on public.shoutbox
+  for delete using (public.is_admin());
+
+drop policy if exists "sondaje citire publica" on public.polls;
+create policy "sondaje citire publica" on public.polls
+  for select using (true);
+
+drop policy if exists "sondaje doar admin insert" on public.polls;
+create policy "sondaje doar admin insert" on public.polls
+  for insert with check (public.is_admin() and created_by = auth.uid());
+
+drop policy if exists "sondaje doar admin update" on public.polls;
+create policy "sondaje doar admin update" on public.polls
+  for update using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "sondaje doar admin delete" on public.polls;
+create policy "sondaje doar admin delete" on public.polls
+  for delete using (public.is_admin());
+
+drop policy if exists "voturi citire publica" on public.poll_votes;
+create policy "voturi citire publica" on public.poll_votes
+  for select using (true);
+
+drop policy if exists "voturi insert actor" on public.poll_votes;
+create policy "voturi insert actor" on public.poll_votes
+  for insert to anon, authenticated
+  with check (char_length(actor_id) between 1 and 100 and option_index >= 0);
+
+drop policy if exists "setari citire publica" on public.settings;
+create policy "setari citire publica" on public.settings
+  for select using (true);
+
+drop policy if exists "setari doar admin insert" on public.settings;
+create policy "setari doar admin insert" on public.settings
+  for insert with check (public.is_admin());
+
+drop policy if exists "setari doar admin update" on public.settings;
+create policy "setari doar admin update" on public.settings
+  for update using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "setari doar admin delete" on public.settings;
+create policy "setari doar admin delete" on public.settings
+  for delete using (public.is_admin());
+
+create or replace function public.inc_post_views(post_id uuid)
+returns integer
+language sql
+security definer
+set search_path = public
+as $$
+  update public.posts
+  set views = views + 1
+  where id = post_id
+  returning views;
+$$;
+
+grant execute on function public.inc_post_views(uuid) to anon, authenticated;
+
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -145,11 +329,16 @@ security definer
 set search_path = public
 as $$
 begin
-  insert into public.profiles (id, username, is_admin)
+  insert into public.profiles (id, username, is_admin, bio, signature, avatar, banned, last_seen)
   values (
     new.id,
     coalesce(new.raw_user_meta_data->>'username', split_part(new.email, '@', 1)),
-    lower(new.email) = lower('SCHIMBA_CU_EMAILUL_TAU')
+    lower(new.email) = lower('SCHIMBA_CU_EMAILUL_TAU'),
+    '',
+    '',
+    '*',
+    false,
+    now()
   )
   on conflict (id) do nothing;
   return new;

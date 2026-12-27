@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+<channel>
+  <title>KillSiS - ispravi digitale</title>
+  <link>https://killsis-cryptografy.github.io/killsis-blog/</link>
+  <description>Nu iertam. Nu uitam. Ispravile digitale ale lui KillSiS.</description>
+  <language>ro</language>
+  <item>
+    <title>Motor de cautare pe darkweb, facut de mine, fara Ahmia</title>
+    <link>https://killsis-cryptografy.github.io/killsis-blog/index.html#post/seed-1</link>
+    <guid isPermaLink="false">https://killsis-cryptografy.github.io/killsis-blog/index.html#post/seed-1</guid>
+    <description>Toata lumea cauta pe darkweb prin Ahmia sau alte motoare facute de altii. Eu am vrut altceva: un motor care se bazeaza doar pe el insusi.</description>
+    <pubDate>Sat, 26 Dec 2026 12:00:00 GMT</pubDate>
+    <category>tor, onion, python</category>
+  </item>
+  <item>
+    <title>Am clonat semnalul. Flipper pe PC, cu CC1101</title>
+    <link>https://killsis-cryptografy.github.io/killsis-blog/index.html#post/seed-2</link>
+    <guid isPermaLink="false">https://killsis-cryptografy.github.io/killsis-blog/index.html#post/seed-2</guid>
+    <description>Flipper Zero costa cat nu merita. Asa ca am facut unul pe PC: killsis-flipper. Sub-GHz, NFC, RFID 125kHz, infrarosu, GPIO, BadUSB, tot intr-un singur program.</description>
+    <pubDate>Sat, 26 Dec 2026 12:00:00 GMT</pubDate>
+    <category>flipper, sub-ghz, hardware</category>
+  </item>
+  <item>
+    <title>Am lansat suita KillSiS pe GitHub. 9 repo-uri intr-o noapte</title>
+    <link>https://killsis-cryptografy.github.io/killsis-blog/index.html#post/seed-3</link>
+    <guid isPermaLink="false">https://killsis-cryptografy.github.io/killsis-blog/index.html#post/seed-3</guid>
+    <description>Intr-o singura noapte am pus pe GitHub toata suita: firewall pentru Linux, antivirus pentru Windows, seif criptat, chat end-to-end, manager de parole, steganografie, flipper pe PC, motor de cautare onion si un repo unde explic toata criptografia ca pentru un copil de 5 ani.</description>
+    <pubDate>Sat, 26 Dec 2026 12:00:00 GMT</pubDate>
+    <category>github, lansare, killsis</category>
+  </item>
+</channel>
+</rss>
